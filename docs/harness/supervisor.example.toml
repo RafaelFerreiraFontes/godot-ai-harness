@@ -4,6 +4,8 @@
 # 0.169.0, agy 1.5.10) e NÃO foram executados contra provedores reais. Confira cada CLI,
 # modelo e permissão antes do primeiro `run --execute`. O supervisor recusa flags de bypass,
 # shells, shims .cmd/.bat e variáveis de ambiente sensíveis; não há fallback entre provedores.
+# A ajuda de cada versão está registrada em docs/harness/cli-help/<cli>/ (`py -3 scripts/cli_help.py show|check|capture`).
+# `cli_version` (opcional por papel) escolhe a lista de flags anotada; sem ela vale a versão registrada acima.
 # Placeholders aceitos em args: {model} {role} {task_id} {cwd} {prompt} {prompt_file}.
 # `claude -p` não consegue pedir confirmação: libere ferramentas conscientemente (--allowedTools)
 # por papel, se necessário. Nenhum caminho pessoal ou credencial deve entrar neste arquivo.
@@ -17,7 +19,7 @@ retry_on = ["timeout", "process_failed"]
 provider = "claude"
 executable = "claude"
 model = "claude-opus-5-5"
-args = ["-p", "--model", "{model}", "--agent", "coordenador", "--output-format", "json", "--permission-mode", "default"]
+args = ["-p", "--model", "{model}", "--agent", "coordenador", "--output-format", "json", "--permission-mode", "plan"]
 prompt_via = "stdin"
 timeout_seconds = 1800
 
@@ -33,10 +35,11 @@ timeout_seconds = 1800
 provider = "claude"
 executable = "claude"
 model = "claude-sonnet-5-5"
-args = ["-p", "--model", "{model}", "--agent", "code", "--output-format", "json", "--permission-mode", "default"]
+args = ["-p", "--model", "{model}", "--agent", "code", "--output-format", "json", "--permission-mode", "acceptEdits"]
 prompt_via = "stdin"
 timeout_seconds = 3600
-# Obrigatório para Code: globs (relativos, com /) dos arquivos exclusivos da tarefa.
+# Obrigatório para Code: globs (relativos, com /) dos arquivos exclusivos da tarefa. Diferenciam maiúsculas;
+# `*` não atravessa `/` (use `dir/**` para subpastas). Arquivos ignorados pelo Git também são vigiados.
 ownership = ["REPLACE_WITH_TASK_GLOBS/*"]
 
 [agents.reviewer]

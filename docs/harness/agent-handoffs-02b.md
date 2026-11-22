@@ -2,6 +2,10 @@
 
 O MVP é local e não chama `claude`, `codex`, `agy`, API nem Zed. Ele preserva evidências entre sessões, valida o `AGENT_RESULT` canônico e produz pacotes compactos para o próximo papel. Uma pessoa confirma cada envio ao provedor seguinte.
 
+> **Escopo 02B x 02C.** Este documento descreve o handoff assistido, que só registra e prepara transferências e nunca
+> inicia CLI. A execução automatizada é do supervisor 02C (`autonomous-orchestration-02c.md`), que só inicia processos
+> com `--execute` e autorização explícita; nenhum dos dois substitui a aprovação humana final.
+
 ## Integrações e limites
 
 | Superfície | Situação no 02B | Uso concreto |
@@ -34,6 +38,8 @@ python scripts/agent_handoff.py init
 ```
 
 As gravações usam arquivo temporário + replace, lock por `task_id`, nomes UTC seguros para Windows e índice reconstruído. Cada resposta vira arquivo novo (append-only por convenção). Não há rotação automática; defina retenção antes de remover dados. Se for preciso versionar, crie cópia saneada manual em `docs/harness/examples/`, nunca adicione o diretório privado inteiro.
+
+Entrada já gravada em `.chat-decisions/` é imutável por padrão: a correção normal é um novo registro complementar. Editar literalmente uma entrada gravada só pela cláusula de exceção (autorização humana explícita por ação), fora de um run ativo do supervisor, e com rastro: um novo registro citando caminho, sha256 anterior e posterior e a autorização. Leitura restritiva da decisão A.4 (Q2 ainda a confirmar pelo humano).
 
 ## Fluxo manual assistido
 

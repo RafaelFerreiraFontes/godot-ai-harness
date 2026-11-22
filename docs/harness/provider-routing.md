@@ -92,5 +92,7 @@ fixa gpt-6.1-terra/gpt-6.1-sol. Não copie qualificadores Local do VS Code para 
 Antigravity mantém model: inherit por limitação do esquema documentado, exigindo
 seleção manual exata Flash/Hydrogen antes de executar. Carbon segue pendente.
 O pai Codex deve confirmar read-only: o agente não pode impor sandbox próprio.
-Nenhuma rota invoca outro provedor automaticamente. [AGENT_RESULT](agent-result.md)
+Nenhuma rota invoca outro provedor automaticamente, e o 02B (`agent_handoff.py`) nunca inicia CLI. O supervisor 02C
+só o faz com `--execute` e autorização explícita por papel (`--authorize`) ou por passo (`--confirm-each`); é um
+comando do operador, não uma rota do agente. [AGENT_RESULT](agent-result.md)
 é compartilhado pelos formatos, e ACP próprio pertence à futura 02B.

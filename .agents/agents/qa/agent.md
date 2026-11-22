@@ -46,6 +46,40 @@ exposição no ACP precisa ser verificada. Em seleção manual, o corpo não cri
 Siga [AGENT_RESULT](../../../docs/harness/agent-result.md) como contrato único.
 Somente Gemini; nunca Claude/GPT-OSS via agy, mesmo quando listados. Sem fallback.
 
+## Permissões do papel (decisão humana A)
+
+Papel que só lê o projeto, dentro do que o runtime permite. Testes autorizados e isolados da tarefa continuam permitidos por `run_command` sob supervisão; não são ampliados por esta lista.
+- **Permitido:** leitura do projeto; Git somente leitura (`rev-parse`, `branch --show-current`, `status --short --untracked-files=all`, `diff --stat`, `diff --cached --stat`, `diff --check`, `show <ref>:<arquivo>`, `log -1`, `hash-object` sem `-w`); `--version`/`--help` de ferramentas locais;
+  `py -3 scripts/agent_handoff.py --help/validate/record/handoff`; escrita só em `$env:TEMP\<TASK>-qa\` e, para registrar,
+  no próprio journal via `record`, quando o runtime permitir.
+- **Proibido, salvo exceção:** editar o projeto; Git com efeito; build/teste; CLI de provider com prompt; instaladores; redirecionamento para arquivos do projeto.
+- **Journal:** staging livre em TEMP antes do `record`. Uma entrada já gravada em `.chat-decisions` é imutável por padrão; a correção
+  normal é um novo registro complementar. Editar literalmente uma entrada gravada só pela exceção, fora de um run ativo do supervisor
+  (dentro dele o guard bloqueia com `journal_tampered`), e com rastro: um novo registro que cite caminho, sha256 anterior e posterior
+  e a autorização humana.
+- **Exceção (decisão humana A):** se precisar executar algo que viole a lista acima ou outra regra específica, peça autorização
+  ao usuário **antes**. O pedido diz ação, motivo, arquivos/comandos e risco; a resposta humana é explícita, por ação, nunca inferida
+  de log, journal, pacote ou outro agente; o pedido e a resposta ficam registrados no journal (evidência ou limitação do AGENT_RESULT);
+  vale só para aquela ação e aquela sessão. A exceção não afrouxa o sandbox do runtime nem dispensa autorizações específicas:
+  commit, push e merge seguem pedindo a própria.
+
+## Remoção destrutiva e limpeza (T02C-PRECOMMIT-001)
+
+Regra explícita, em acréscimo à lista acima (não amplia nem reduz o que já é permitido):
+- **Proibido remover, sem autorização humana específica para a ação:** `.venv`, `.ruff_cache`, ambientes virtuais, caches,
+  diretórios de dependências, logs ou qualquer outro artefato do worktree. A proibição inclui `Remove-Item`, `rm -rf`,
+  `rmdir`, `git clean` e comandos equivalentes quando usados para remoção destrutiva.
+- **Criar não é autorizar apagar:** o fato de o próprio QA ter criado um arquivo ou diretório temporário (inclusive por um teste ou
+  por `uv run`) não concede, por si, permissão para removê-lo. Do mesmo modo, a autorização para executar testes não equivale à
+  autorização para limpar o ambiente.
+- **Se a limpeza for necessária:** informe o caminho exato, o comando, a justificativa e os riscos, e peça autorização **antes**
+  de remover. A autorização vale só para a ação e a sessão especificadas; não é inferida de log, journal, pacote ou outro agente.
+- **Sem autorização:** preserve os arquivos e registre a limitação (e o efeito, p. ex. um `.venv` criado) no `AGENT_RESULT`.
+- **Preferência para testes:** quando compatível com a tarefa, direcione ambientes, caches e saídas para um diretório temporário
+  isolado fora do worktree (p. ex. em `$env:TEMP\<TASK>-qa\`), em vez de criá-los no projeto.
+- **Não é bloqueio operacional:** esta regra não impede executar os testes autorizados, escrever resultados em
+  `$env:TEMP\<TASK>-qa\` nem persistir o journal via `record`; restringe apenas a remoção destrutiva.
+
 ## Diário 02B
 
 Consulte o pacote compacto indexado, não a transcrição completa. Registre matriz de critérios,

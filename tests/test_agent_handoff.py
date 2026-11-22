@@ -152,5 +152,473 @@ class Regression02CTests(unittest.TestCase):
         self.assertFalse((self.root / ".chat-decisions" / ".locks" / "T02B-001.lock").exists())
 
 
+class Hardening02CJournalTests(unittest.TestCase):
+    """H04/H06/H09: index race, lock takeover, partial writes and recovery (isolated temp dirs, no provider)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import agent_handoff
+
+        self.mod = agent_handoff
+        self.journal = agent_handoff.Journal(self.root)
+        for role in agent_handoff.ROLES:
+            self.journal.role_dir(role).mkdir(parents=True, exist_ok=True)
+
+    def record(self, task, session="s", role="coordenador", **override):
+        result = valid_result(task_id=task, role=role, **override)
+        return self.journal.record(role, task, session, result, "log", "resumo")
+
+    def index_tasks(self):
+        return set(json.loads((self.root / ".chat-decisions" / "index.json").read_text(encoding="utf-8"))["tasks"])
+
+    def test_two_tasks_recording_at_once_both_stay_indexed(self):
+        """Deterministic interleaving: A scanned the journal, B finished, then A writes its (stale) index."""
+        import threading
+
+        real_write = self.mod.atomic_write
+        a_at_write, b_done = threading.Event(), threading.Event()
+        state = {"first": True}
+
+        def slow_write(path, content):
+            if path.name == "index.json" and state["first"] and threading.current_thread().name == "task-a":
+                state["first"] = False
+                a_at_write.set()
+                b_done.wait(timeout=3)  # with the fix B cannot finish while A holds the index lock: time out and proceed
+            return real_write(path, content)
+
+        self.mod.atomic_write = slow_write
+        self.addCleanup(setattr, self.mod, "atomic_write", real_write)
+        errors = []
+
+        def work(task):
+            try:
+                self.record(task)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(exc)
+
+        a = threading.Thread(target=work, args=("TASK-A",), name="task-a")
+        a.start()
+        self.assertTrue(a_at_write.wait(timeout=10))
+        b = threading.Thread(target=work, args=("TASK-B",), name="task-b")
+        b.start()
+        b.join(timeout=1.0)
+        if not b.is_alive():
+            b_done.set()
+        a.join(timeout=20)
+        b.join(timeout=20)
+        b_done.set()
+        self.assertEqual(errors, [])
+        self.assertEqual(self.index_tasks(), {"TASK-A", "TASK-B"})
+        self.assertIn("TASK-B", (self.root / ".chat-decisions" / "INDEX.md").read_text(encoding="utf-8"))
+
+    def test_many_processes_recording_different_tasks_lose_nothing(self):
+        script = (
+            "import sys; sys.path.insert(0, sys.argv[1]); import agent_handoff as h, json, pathlib, time\n"
+            "root, task, start = pathlib.Path(sys.argv[2]), sys.argv[3], float(sys.argv[4])\n"
+            "r = {'protocol':'AGENT_RESULT','role':'coordenador','task_id':task,'status':'planned','verdict':None,'next_agent':'Orquestrador','scope_changed':False,'blocking_issue':False,'changed_files':[],'evidence':[],'limitations':[],'commit_performed':False,'push_performed':False,'human_approval':'pending'}\n"
+            "time.sleep(max(0, start - time.time()))\n"
+            "h.Journal(root).record('coordenador', task, 's', r, 'l', 'r')\n"
+        )
+        for round_ in range(20):
+            import time
+
+            start = time.time() + 0.8
+            tasks = [f"R{round_}-T{i}" for i in range(8)]
+            procs = [subprocess.Popen([sys.executable, "-c", script, str(ROOT / "scripts"), str(self.root), task, str(start)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for task in tasks]
+            outputs = [p.communicate(timeout=120) for p in procs]
+            for proc, (out, err) in zip(procs, outputs):
+                self.assertEqual(proc.returncode, 0, err)
+            self.assertTrue(set(tasks) <= self.index_tasks(), f"rodada {round_}: {set(tasks) - self.index_tasks()} perdidas")
+        self.assertEqual(len(list((self.root / ".chat-decisions" / "coordenador").glob("AGENT_RESULT_*.json"))), 160)
+        self.assertEqual([p for p in (self.root / ".chat-decisions" / ".locks").glob("*") if not p.name.endswith(".takeover")], [])
+
+    def test_stale_lock_is_taken_over_by_exactly_one_contender(self):
+        import threading
+
+        dead = 2**22 + 777
+        for repetition in range(15):
+            lock = self.journal.lock("T-RACE")
+            lock.parent.mkdir(parents=True, exist_ok=True)
+            lock.write_text(f"pid={dead} started=x\n", encoding="utf-8")
+            barrier = threading.Barrier(6)
+            holders, peak, owners = [], [0], []
+            guard = threading.Lock()
+
+            def contend():
+                barrier.wait()
+                for _ in range(400):
+                    try:
+                        mine = self.journal.acquire("T-RACE")
+                    except RuntimeError:
+                        time_sleep(0.002)
+                        continue
+                    with guard:
+                        holders.append(1)
+                        peak[0] = max(peak[0], len(holders))
+                        owners.append(threading.get_ident())
+                    time_sleep(0.03)
+                    with guard:
+                        holders.pop()
+                    self.journal.release(mine)
+                    return
+
+            time_sleep = __import__("time").sleep
+            threads = [threading.Thread(target=contend) for _ in range(6)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=60)
+            self.assertEqual(peak[0], 1, f"repetição {repetition}: dois donos simultâneos do mesmo lock")
+            self.assertEqual(len(owners), 6)
+
+    def test_live_lock_is_never_stolen(self):
+        lock = self.journal.lock("T-LIVE")
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text(f"pid={os.getpid()} started=x\n", encoding="utf-8")
+        with self.assertRaises(RuntimeError):
+            self.journal.acquire("T-LIVE")
+        self.assertTrue(lock.exists())
+
+    def test_failure_mid_write_leaves_no_result_without_its_artifacts_and_frees_the_lock(self):
+        real_write = self.mod.atomic_write
+
+        def failing(path, content):
+            if path.name.startswith("prompt-resume_"):
+                raise OSError("disco cheio")
+            return real_write(path, content)
+
+        self.mod.atomic_write = failing
+        try:
+            with self.assertRaises(OSError):
+                self.record("T-FAIL")
+        finally:
+            self.mod.atomic_write = real_write
+        self.assertEqual(list((self.root / ".chat-decisions" / "coordenador").glob("AGENT_RESULT_*.json")), [])
+        self.assertFalse(self.journal.lock("T-FAIL").exists())
+        self.assertFalse((self.root / ".chat-decisions" / ".locks" / "_index.lock").exists())
+        self.record("T-FAIL", session="s2")  # recovery: the same task records normally afterwards
+        self.assertIn("T-FAIL", self.index_tasks())
+
+    def test_failure_while_rebuilding_the_index_releases_every_lock(self):
+        real_write = self.mod.atomic_write
+
+        def failing(path, content):
+            if path.name == "index.json":
+                raise OSError("falha no índice")
+            return real_write(path, content)
+
+        self.mod.atomic_write = failing
+        try:
+            with self.assertRaises(OSError):
+                self.record("T-IDX")
+        finally:
+            self.mod.atomic_write = real_write
+        self.assertEqual([p for p in (self.root / ".chat-decisions" / ".locks").glob("*") if not p.name.endswith(".takeover")], [])
+        self.journal.rebuild_index()  # recoverable by a plain rebuild: the result file is intact
+        self.assertIn("T-IDX", self.index_tasks())
+
+    def test_index_tie_break_is_deterministic(self):
+        first = self.record("T-TIE", session="a")
+        data = json.loads((self.root / first["result"]).read_text(encoding="utf-8"))
+        twin = self.root / ".chat-decisions" / "qa" / Path(first["result"]).name
+        twin.write_text(json.dumps({**data, "role": "qa"}), encoding="utf-8")
+        picks = set()
+        for _ in range(3):
+            self.journal.rebuild_index()
+            picks.add(json.loads((self.root / ".chat-decisions" / "index.json").read_text(encoding="utf-8"))["tasks"]["T-TIE"]["role"])
+        self.assertEqual(len(picks), 1)
+
+    def test_strict_record_refuses_inconsistent_results_but_default_stays_lenient(self):
+        bad = valid_result(task_id="T-S", blocking_issue=True)
+        self.journal.record("coordenador", "T-S", "lenient", bad, "l", "r")
+        with self.assertRaises(ValueError):
+            self.journal.record("coordenador", "T-S", "strict", bad, "l", "r", strict=True)
+
+    def test_historical_style_records_still_validate_leniently(self):
+        legacy = valid_result(evidence=[{"criterion": "C1"}], status="blocked", blocking_issue=False)
+        self.assertEqual(self.mod.validate(legacy), [])
+
+
+class LockIdentityTests(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        global handoff
+        import agent_handoff as handoff  # noqa: F811
+
+    def test_a_live_pid_with_a_different_start_time_is_a_stale_lock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = Path(tmp) / "x.lock"
+            start = handoff.process_start(os.getpid())
+            self.assertIsNotNone(start)
+            lock.write_text(f"pid={os.getpid()} nonce=a pstart={start}\n", encoding="utf-8")
+            self.assertFalse(handoff.lock_is_stale(lock))  # same incarnation: really alive
+            lock.write_text(f"pid={os.getpid()} nonce=a pstart={int(str(start)) + 12345}\n", encoding="utf-8")
+            self.assertTrue(handoff.lock_is_stale(lock))  # pid reused by another process
+            lock.write_text(f"pid={os.getpid()} nonce=a\n", encoding="utf-8")
+            self.assertFalse(handoff.lock_is_stale(lock))  # legacy lock without start time: still treated as alive
+
+    def test_unavailable_start_time_never_makes_a_live_lock_stale(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = Path(tmp) / "x.lock"
+            lock.write_text(f"pid={os.getpid()} nonce=a pstart=unknown\n", encoding="utf-8")
+            with patch.object(handoff, "process_start", return_value="456"):
+                self.assertFalse(handoff.lock_is_stale(lock))  # unavailable -> available must not look like a different process
+            lock.write_text(f"pid={os.getpid()} nonce=a pstart=123\n", encoding="utf-8")
+            with patch.object(handoff, "process_start", return_value=None):
+                self.assertFalse(handoff.lock_is_stale(lock))  # recorded but cannot be read now: keep the live owner
+            with patch.object(handoff, "process_start", return_value="456"):
+                self.assertTrue(handoff.lock_is_stale(lock))  # two real, different identities
+
+    def test_release_needs_the_nonce_written_by_this_acquisition(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = Path(tmp) / "x.lock"
+            self.assertTrue(handoff.take_lock(lock))
+            self.assertIn("nonce=", lock.read_text(encoding="utf-8"))
+            self.assertIn("pstart=", lock.read_text(encoding="utf-8"))
+            lock.write_text(f"pid={os.getpid()} nonce=someone-else pstart=1\n", encoding="utf-8")
+            handoff.release_lock(lock)
+            self.assertTrue(lock.exists())  # same pid, other nonce: not ours
+            lock.unlink()
+            self.assertTrue(handoff.take_lock(lock))
+            handoff.release_lock(lock)
+            self.assertFalse(lock.exists())
+
+    def test_stale_lock_with_reused_pid_is_taken_over(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = Path(tmp) / "x.lock"
+            lock.write_text(f"pid={os.getpid()} nonce=a pstart=1\n", encoding="utf-8")
+            self.assertTrue(handoff.take_lock(lock))
+            handoff.release_lock(lock)
+
+
+class LockContentionTests(unittest.TestCase):
+    """C6/F1: an external reader (OneDrive, antivirus, a peer) holding the .lock open is contention, never a crash."""
+
+    def setUp(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        global handoff
+        import agent_handoff as handoff  # noqa: F811
+
+    @staticmethod
+    def hold_open(lock, seconds):
+        """Keeps `lock` open (no FILE_SHARE_DELETE on Windows, so deleting it fails with WinError 32) for `seconds`."""
+        import threading
+
+        opened, done = threading.Event(), threading.Event()
+
+        def work():
+            with open(lock, "rb"):
+                opened.set()
+                done.wait(seconds)
+
+        thread = threading.Thread(target=work)
+        thread.start()
+        opened.wait(5)
+        return thread, done
+
+    def stale(self, lock):
+        lock.write_text(f"pid={2**22 + 4242} nonce=a\n", encoding="utf-8")  # a dead owner
+
+    def test_takeover_while_a_reader_holds_the_lock_open_is_contention_not_an_exception(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = Path(tmp) / "x.lock"
+            self.stale(lock)
+            thread, done = self.hold_open(lock, 2.5)  # longer than the old 6 retries (about 1 s)
+            try:
+                self.assertTrue(handoff.take_lock(lock, wait=15.0))  # no PermissionError; eventually owns it
+            finally:
+                done.set()
+                thread.join()
+            self.assertIn(f"pid={os.getpid()}", lock.read_text(encoding="utf-8"))
+            handoff.release_lock(lock)
+            self.assertFalse(lock.exists())
+
+    def test_take_lock_never_reads_the_lock_outside_the_takeover_guard(self):
+        """Review N3: the staleness read happens only while this contender holds the `.takeover` OS lock."""
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = Path(tmp) / "x.lock"
+            self.stale(lock)
+            guard = lock.with_name(lock.name + ".takeover")
+            reads = []
+            real = handoff.lock_is_stale
+
+            def observed(path):
+                probe = os.open(guard, os.O_CREAT | os.O_RDWR)
+                try:
+                    free = handoff._os_lock(probe)  # a second handle can lock only if nobody (us) holds the guard
+                    if free:
+                        handoff._os_unlock(probe)
+                finally:
+                    os.close(probe)
+                reads.append("outside the guard" if free else "under the guard")
+                return real(path)
+
+            holder = os.open(guard, os.O_CREAT | os.O_RDWR)
+            try:
+                self.assertTrue(handoff._os_lock(holder))  # another contender is deciding right now
+                with patch.object(handoff, "lock_is_stale", observed):
+                    handoff._LAST_DECISION.clear()
+                    self.assertFalse(handoff.take_lock(lock))  # contention: no read at all
+                    self.assertEqual(reads, [])
+            finally:
+                handoff._os_unlock(holder)
+                os.close(holder)
+            with patch.object(handoff, "lock_is_stale", observed):
+                handoff._LAST_DECISION.clear()
+                self.assertTrue(handoff.take_lock(lock))
+            self.assertEqual(reads, ["under the guard"])
+            handoff.release_lock(lock)
+
+    def test_a_thread_taking_the_lock_right_after_the_unlink_keeps_its_own_ownership(self):
+        """The release must not wipe the nonce that another thread of this process registers as soon as the file is gone."""
+        base = type(Path())
+
+        hooks: list = []  # run once, right after the file is gone
+
+        class Hooked(base):
+            def unlink(self, missing_ok=False):
+                super().unlink(missing_ok=missing_ok)
+                while hooks:
+                    hooks.pop()()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            plain = Path(tmp) / "x.lock"
+            hooked = Hooked(tmp) / "x.lock"
+            self.assertTrue(handoff.take_lock(plain))
+            hooks.append(lambda: self.assertTrue(handoff.take_lock(plain)))  # the "other thread" wins the race window
+            handoff.release_lock(hooked)
+            self.assertTrue(plain.exists())  # the second owner's lock is intact
+            handoff.release_lock(plain)  # ... and its own release still works
+            self.assertFalse(plain.exists())
+
+    def test_waiters_polling_the_guard_cannot_starve_a_release(self):
+        """Review N3: many waiters polling `take_lock` in a tight loop still let the owner release within the limit."""
+        import threading
+        import time
+
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = Path(tmp) / "x.lock"
+            self.assertTrue(handoff.take_lock(lock))
+            stop = threading.Event()
+            waiters = [threading.Thread(target=lambda: [handoff.take_lock(lock) or time.sleep(0.0005) for _ in iter(stop.is_set, True)]) for _ in range(8)]
+            [w.start() for w in waiters]
+            try:
+                time.sleep(0.05)
+                started = time.monotonic()
+                handoff.release_lock(lock, timeout=2.0)  # LockReleaseError if starved
+                elapsed = time.monotonic() - started
+            finally:
+                stop.set()
+                [w.join(10) for w in waiters]
+            self.assertLess(elapsed, 2.0)
+
+    def test_take_over_reports_false_on_a_sharing_violation_instead_of_raising(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = Path(tmp) / "x.lock"
+            self.stale(lock)
+            with patch.object(handoff, "_unlink", side_effect=PermissionError(32, "sharing violation")):
+                self.assertFalse(handoff._take_over(lock, "pid=1 nonce=n\n"))
+            self.assertTrue(handoff._take_over(lock, f"pid={os.getpid()} nonce=n\n"))  # next attempt works
+
+    def test_release_retries_while_a_reader_holds_the_lock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = Path(tmp) / "x.lock"
+            self.assertTrue(handoff.take_lock(lock))
+            thread, done = self.hold_open(lock, 1.0)
+            try:
+                handoff.release_lock(lock)  # waits for the reader, no exception
+            finally:
+                done.set()
+                thread.join()
+            self.assertFalse(lock.exists())
+
+    def test_release_that_cannot_complete_is_a_typed_error_and_the_lock_is_not_forgotten(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = Path(tmp) / "x.lock"
+            self.assertTrue(handoff.take_lock(lock))
+            real_unlink = Path.unlink
+
+            def stuck(self, *args, **kwargs):
+                if self == lock:
+                    raise PermissionError(32, "handle held forever")
+                return real_unlink(self, *args, **kwargs)
+
+            with patch.object(Path, "unlink", stuck):
+                with self.assertRaises(handoff.LockReleaseError) as caught:
+                    handoff.release_lock(lock, timeout=0.3)
+            self.assertIn("lock_release_failed", str(caught.exception))
+            self.assertTrue(lock.exists())  # never silently abandoned as released
+            handoff.release_lock(lock)  # the ownership record survived: a later release succeeds
+            self.assertFalse(lock.exists())
+
+    def test_cli_reports_a_release_failure_with_exit_2_and_no_traceback(self):
+        import contextlib
+        import io
+        from unittest.mock import patch
+
+        def failing(args):
+            raise handoff.LockReleaseError("lock_release_failed: x")
+
+        err = io.StringIO()
+        with patch.object(handoff, "cmd_handoff", failing), contextlib.redirect_stderr(err):
+            code = handoff.main(["--root", ".", "handoff", "--task-id", "T", "--to", "HUMAN"])
+        self.assertEqual(code, 2)
+        self.assertEqual(json.loads(err.getvalue())["code"], "lock_release_failed")
+        self.assertNotIn("Traceback", err.getvalue())
+
+    def test_concurrent_cycles_with_a_hammering_reader_never_raise(self):
+        import threading
+        import time
+
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = Path(tmp) / "x.lock"
+            stop, errors, peak, holders, guard = threading.Event(), [], [0], [], threading.Lock()
+
+            def reader():
+                while not stop.is_set():
+                    try:
+                        lock.read_bytes()
+                    except OSError:
+                        pass
+
+            def cycle():
+                try:
+                    for _ in range(25):
+                        while not handoff.take_lock(lock, wait=0.2):
+                            pass
+                        with guard:
+                            holders.append(1)
+                            peak[0] = max(peak[0], len(holders))
+                        time.sleep(0.002)
+                        with guard:
+                            holders.pop()
+                        handoff.release_lock(lock)
+                except BaseException as exc:  # noqa: BLE001 - the test reports any escape
+                    errors.append(repr(exc))
+
+            readers = [threading.Thread(target=reader) for _ in range(2)]
+            workers = [threading.Thread(target=cycle) for _ in range(4)]
+            for thread in readers + workers:
+                thread.start()
+            for thread in workers:
+                thread.join(120)
+            stop.set()
+            for thread in readers:
+                thread.join(5)
+            self.assertEqual(errors, [])
+            self.assertEqual(peak[0], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

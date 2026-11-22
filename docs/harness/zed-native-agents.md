@@ -65,8 +65,18 @@ restritivas e confirme-as. Se isso não puder ser garantido, deixe a execução 
 e use apenas análise sobre contexto fornecido.
 
 ## Permissões efetivas e seus limites
-- Claude Coordenador: Read/Glob/Grep, sem Write/Edit/Bash/PowerShell/Agent, permissionMode plan.
-- Claude Code: Read/Glob/Grep/Write/Edit/Bash, permissionMode default e sem Agent.
+- Claude Coordenador (conforme `.claude/agents/coordenador.md`): Read/Glob/Grep/Write/Edit/Bash/Agent(Explore), permissionMode default.
+  **Decisão humana A (2026-11-20):** `Edit` permanece nas tools. O corpo restringe o papel a uma lista explícita: leitura do projeto;
+  Git somente leitura (`rev-parse`, `branch --show-current`, `status --short --untracked-files=all`, `diff --stat`/`--cached --stat`/`--check`,
+  `show <ref>:<arquivo>`, `log -1`, `hash-object` sem `-w`); `--version`/`--help` locais; `agent_handoff.py --help/validate/record/handoff`;
+  Write/Edit só em `$env:TEMP\<TASK>-coordenador\` e no próprio journal via `record`. Proibido, salvo exceção: editar o projeto, Git com
+  efeito, build/teste, CLI de provider com prompt, instaladores, redirecionamento para arquivos do projeto. A exceção exige pedido explícito ao
+  usuário (ação, motivo, arquivos/comandos, risco), resposta humana por ação, registro no journal e vale só para aquela ação e sessão; não afrouxa
+  o sandbox do runtime nem dispensa a autorização própria de commit/push/merge. A restrição é do corpo, **não** imposta pelo runtime.
+  A mesma lista e a mesma exceção valem, adaptadas ao runtime, para Orquestrador, Reviewer, QA e Gate. Entrada já gravada no journal é
+  imutável por padrão (correção = novo registro); edição literal só pela exceção, fora de run ativo, com registro citando sha256 anterior/posterior.
+  Para um runtime que só ofereça leitura, o operador/supervisor grava o registro a partir do texto emitido.
+- Claude Code (conforme `.claude/agents/code.md`): Read/Glob/Grep/Write/Edit/Bash/Agent(Explore), permissionMode default.
   Bash permite efeitos amplos: exige autorização por tarefa e supervisão do runtime.
 - Codex Orquestrador/Reviewer: .codex/config.toml pede sandbox read-only no pai,
   approval_policy on-request; sem apps/plugins/memories/pedido de elevação nos agentes.

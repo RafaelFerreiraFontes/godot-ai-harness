@@ -9,7 +9,7 @@ from typing import Any
 import agent_handoff as handoff
 
 from .config import AgentConfig
-from .states import JUDGES, OK_STATUS
+from .states import JUDGES
 
 MAX_ARG_PROMPT = 24_000  # conservative Windows command-line budget for prompt_via=arg
 
@@ -79,8 +79,18 @@ def extract_results(text: str) -> list[dict[str, Any]]:
         index = end
 
 
+def criterion_matches(evidence_criterion: str, wanted: str) -> bool:
+    """Evidence names a criterion exactly or as 'A5 detail' / 'A5: detail'."""
+    text = evidence_criterion.strip()
+    return text == wanted or text.startswith(wanted + " ") or text.startswith(wanted + ":")
+
+
 def validate_contract(role: str, task_id: str, results: list[dict[str, Any]], required_criteria: tuple[str, ...] = ()) -> tuple[dict[str, Any] | None, list[str]]:
-    """Exactly one result, canonical schema/semantics, right role/task, no self-approval."""
+    """Exactly one result, canonical schema + the shared strict semantics, right role/task, no self-approval.
+
+    The semantic rules live in `agent_handoff.semantic_errors` (single source, also behind
+    `validate --strict`); this function only adds extraction ambiguity and `required_criteria`.
+    """
     if not results:
         return None, ["contract_missing: nenhum AGENT_RESULT encontrado na saída"]
     if len(results) > 1:
@@ -89,33 +99,11 @@ def validate_contract(role: str, task_id: str, results: list[dict[str, Any]], re
     errors = [f"schema:{e['field']}:{e['code']}" for e in handoff.validate(result)]
     if errors:
         return None, errors
-    if result["role"] != role:
-        errors.append(f"role: esperado {role!r}, recebido {result['role']!r}")
-    if result["task_id"] != task_id:
-        errors.append(f"task_id: esperado {task_id!r}, recebido {result['task_id']!r}")
-    if result["human_approval"] != "pending":
-        errors.append("human_approval: somente decisão humana pode alterar 'pending'; resultado de agente não autoriza")
-    if result["status"] not in (*OK_STATUS[role], "blocked", "changes_required"):
-        errors.append(f"status: {result['status']!r} inválido para {role}")
+    errors = [f"{e['field']}: {e['message']}" for e in handoff.semantic_errors(result, role, task_id)]
     needs_evidence = result["status"] == "implemented" or (role in JUDGES and result.get("verdict") == "pass")
-    if needs_evidence:
-        evidence = result["evidence"]
-        if not evidence or not all(isinstance(e, dict) and isinstance(e.get("criterion"), str) and e["criterion"].strip() for e in evidence):
-            errors.append("evidence: avanço exige evidências objeto com 'criterion' (exit 0 isolado não prova)")
-        else:
-            verdicts = [e.get("semantic_verdict") for e in evidence]
-            if any(v is not None and v not in ("pass", "fail", "inconclusive") for v in verdicts):
-                errors.append("evidence: semantic_verdict deve ser pass, fail ou inconclusive")
-            # A judge cannot pass while its own evidence fails or is inconclusive; Code may report
-            # inconclusive items honestly but never a failing one.
-            blocked_values = ("fail", "inconclusive") if role in JUDGES else ("fail",)
-            bad = [e["criterion"] for e in evidence if e.get("semantic_verdict") in blocked_values]
-            if bad:
-                errors.append(f"evidence: avanço contradiz evidências {blocked_values}: {bad}")
-            passed = {e["criterion"].strip() for e in evidence if e.get("semantic_verdict") == "pass"}
-            missing = [c for c in required_criteria if not any(p == c or p.startswith(c + " ") or p.startswith(c + ":") for p in passed)]
-            if missing:
-                errors.append(f"evidence: critérios exigidos sem evidência pass: {missing}")
-    if role != "code" and result["changed_files"] and result["status"] != "blocked":
-        errors.append("changed_files: somente Code pode declarar arquivos alterados")
+    if not errors and needs_evidence:
+        passed = {e["criterion"].strip() for e in result["evidence"] if e.get("semantic_verdict") == "pass"}
+        missing = [c for c in required_criteria if not any(criterion_matches(p, c) for p in passed)]
+        if missing:
+            errors.append(f"evidence: critérios exigidos sem evidência pass: {missing}")
     return (None, errors) if errors else (result, [])
