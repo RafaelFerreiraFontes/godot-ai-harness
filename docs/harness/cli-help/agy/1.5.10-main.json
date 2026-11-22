@@ -1,0 +1,265 @@
+{
+ "format": 1,
+ "cli": "agy",
+ "version": "1.5.10",
+ "command": "main",
+ "argv": [
+  "agy",
+  "--help"
+ ],
+ "captured_at_utc": "2026-11-21T00:25:14Z",
+ "exit_code": 0,
+ "raw_sha256": "a670f3c2c9a9be266a5ac2959b493b38c7db34769a2a39196d230259e749ee4a",
+ "raw": [
+  "Usage of agy.EXE:",
+  "  --add-dir                       Add a directory to the workspace (repeatable) (default [])",
+  "  --agent                         Agent for the current CLI session",
+  "  -c                              Short alias for --continue",
+  "  --continue                      Continue the most recent conversation",
+  "  --conversation                  Resume a previous conversation by ID",
+  "  --dangerously-skip-permissions  Auto-approve all tool permission requests without prompting",
+  "  --disable-slash-commands        Disable slash command and skill expansion in print mode",
+  "  --effort                        Reasoning effort for the current CLI session (low|medium|high|xhigh|max)",
+  "  -i                              Short alias for --prompt-interactive",
+  "  --input-format                  Input format for print mode (text, stream-json). stream-json reads one NDJSON message per line from stdin and runs a turn for each; it requires --output-format stream-json (default text)",
+  "  --json-schema                   Optional JSON schema string or path to a schema file to enforce structured output (for stream-json, only applicable to the final result)",
+  "  --log-file                      Override CLI log file path",
+  "  --mode                          Set the agent execution mode for this session (accept-edits, auto, plan)",
+  "  --model                         Model for the current CLI session",
+  "  --new-project                   Create a new project for this session",
+  "  --output-format                 Output format for print mode (text, json, stream-json) (default text)",
+  "  -p                              Short alias for --print",
+  "  --print                         Run a single prompt non-interactively and print the response",
+  "  --print-timeout                 Optional time limit for print mode; 0 waits until the turn completes (default 0s)",
+  "  --project                       Project ID or project name for the current CLI session",
+  "  --prompt                        Alias for --print",
+  "  --prompt-interactive            Run an initial prompt interactively and continue the session",
+  "  --remote-agent                  Run this session's conversations using remote agents; --project then names a remote project by ID or name, otherwise they open in this machine's default remote project",
+  "  --remote-control                Create a remote connection for the CLI session on start up",
+  "  --sandbox                       Run in a sandbox with terminal restrictions enabled",
+  "  --settings                      Settings for this session only, never saved: a JSON object of settings.json keys, inline or as a file path",
+  "",
+  "Available subcommands:",
+  "  acp             Start the Agent Client Protocol (ACP) stdio server",
+  "  agent           List available agents",
+  "  agents          List available agents",
+  "  changelog       Show changelog and release notes",
+  "  help            Show help for subcommands",
+  "  install         Configure environment paths and shell settings",
+  "  mcp             Manage MCP servers (add, remove, list, enable, disable)",
+  "  mic-serve       Serve this machine's microphone to a CLI on another host",
+  "  models          List available models",
+  "  plugin          Manage plugins (install, uninstall, list, enable, disable)",
+  "  plugins         Alias for plugin",
+  "  remote-control  Manage the remote-control background daemon (start, status, stop)",
+  "  update          Update CLI"
+ ],
+ "flags": [
+  {
+   "name": "--add-dir",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Add a directory to the workspace (repeatable) (default [])"
+  },
+  {
+   "name": "--agent",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Agent for the current CLI session"
+  },
+  {
+   "name": "-c",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Short alias for --continue"
+  },
+  {
+   "name": "--continue",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Continue the most recent conversation"
+  },
+  {
+   "name": "--conversation",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Resume a previous conversation by ID"
+  },
+  {
+   "name": "--dangerously-skip-permissions",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Auto-approve all tool permission requests without prompting"
+  },
+  {
+   "name": "--disable-slash-commands",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Disable slash command and skill expansion in print mode"
+  },
+  {
+   "name": "--effort",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Reasoning effort for the current CLI session (low|medium|high|xhigh|max)"
+  },
+  {
+   "name": "-i",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Short alias for --prompt-interactive"
+  },
+  {
+   "name": "--input-format",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Input format for print mode (text, stream-json). stream-json reads one NDJSON message per line from stdin and runs a turn for each; it requires --output-format stream-json (default text)"
+  },
+  {
+   "name": "--json-schema",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Optional JSON schema string or path to a schema file to enforce structured output (for stream-json, only applicable to the final result)"
+  },
+  {
+   "name": "--log-file",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Override CLI log file path"
+  },
+  {
+   "name": "--mode",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Set the agent execution mode for this session (accept-edits, auto, plan)"
+  },
+  {
+   "name": "--model",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Model for the current CLI session"
+  },
+  {
+   "name": "--new-project",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Create a new project for this session"
+  },
+  {
+   "name": "--output-format",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Output format for print mode (text, json, stream-json) (default text)"
+  },
+  {
+   "name": "-p",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Short alias for --print"
+  },
+  {
+   "name": "--print",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Run a single prompt non-interactively and print the response"
+  },
+  {
+   "name": "--print-timeout",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Optional time limit for print mode; 0 waits until the turn completes (default 0s)"
+  },
+  {
+   "name": "--project",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Project ID or project name for the current CLI session"
+  },
+  {
+   "name": "--prompt",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Alias for --print"
+  },
+  {
+   "name": "--prompt-interactive",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Run an initial prompt interactively and continue the session"
+  },
+  {
+   "name": "--remote-agent",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Run this session's conversations using remote agents; --project then names a remote project by ID or name, otherwise they open in this machine's default remote project"
+  },
+  {
+   "name": "--remote-control",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Create a remote connection for the CLI session on start up"
+  },
+  {
+   "name": "--sandbox",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Run in a sandbox with terminal restrictions enabled"
+  },
+  {
+   "name": "--settings",
+   "aliases": [],
+   "takes_value": false,
+   "description": "Settings for this session only, never saved: a JSON object of settings.json keys, inline or as a file path"
+  }
+ ],
+ "subcommands": [
+  {
+   "name": "acp",
+   "description": "Start the Agent Client Protocol (ACP) stdio server"
+  },
+  {
+   "name": "agent",
+   "description": "List available agents"
+  },
+  {
+   "name": "agents",
+   "description": "List available agents"
+  },
+  {
+   "name": "changelog",
+   "description": "Show changelog and release notes"
+  },
+  {
+   "name": "install",
+   "description": "Configure environment paths and shell settings"
+  },
+  {
+   "name": "mcp",
+   "description": "Manage MCP servers (add, remove, list, enable, disable)"
+  },
+  {
+   "name": "mic-serve",
+   "description": "Serve this machine's microphone to a CLI on another host"
+  },
+  {
+   "name": "models",
+   "description": "List available models"
+  },
+  {
+   "name": "plugin",
+   "description": "Manage plugins (install, uninstall, list, enable, disable)"
+  },
+  {
+   "name": "plugins",
+   "description": "Alias for plugin"
+  },
+  {
+   "name": "remote-control",
+   "description": "Manage the remote-control background daemon (start, status, stop)"
+  },
+  {
+   "name": "update",
+   "description": "Update CLI"
+  }
+ ]
+}
