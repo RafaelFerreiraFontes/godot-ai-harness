@@ -31,6 +31,59 @@ class AgentHandoffTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(json.loads(completed.stdout), {"valid": True, "errors": []})
 
+    def test_pre_code_policies_allow_zero_decisions_without_a_fixed_checklist(self):
+        policies = (
+            "AGENTS.md", "docs/harness/agent-handoffs-02b.md",
+            "docs/harness/agent-result.md", ".claude/agents/coordenador.md",
+            ".codex/agents/orquestrador.toml",
+            ".github/agents/coordenador.agent.md",
+            ".github/agents/orquestrador.agent.md",
+        )
+        for name in policies:
+            with self.subTest(policy=name):
+                policy = (ROOT / name).read_text(encoding="utf-8")
+                self.assertRegex(policy, r"\bzero\b")
+                self.assertNotRegex(policy, r"(?i)(?:exija|registr[ae]|persista)[^\n]*C1[–—-]C8")
+
+    def test_orquestrador_to_code_accepts_contextual_decisions_without_weakening_controls(self):
+        for count in (None, 0, 1, 3, 9):
+            with self.subTest(decisions=count), tempfile.TemporaryDirectory() as temp:
+                worktree = Path(temp)
+                decisions = [f"Escolha contextual {i}" for i in range(count or 0)]
+                metadata = {} if count is None else {"decisions": decisions}
+                result = valid_result(
+                    role="orquestrador", status="ready", next_agent="Code",
+                    evidence=[{"criterion": "Preservar baseline e ownership"}],
+                    metadata=metadata,
+                )
+                source = worktree / "result.json"
+                source.write_text(json.dumps(result), encoding="utf-8")
+                resume = worktree / "resume.md"
+                resume_text = "Ownership: Code em exemplo.txt; baseline a conferir.\n" + json.dumps(decisions)
+                resume.write_text(resume_text, encoding="utf-8")
+                checked = self.run_cli("validate", "--strict", "--role", "orquestrador", "--task-id", "T02B-001", str(source))
+                self.assertEqual(checked.returncode, 0, checked.stderr + checked.stdout)
+                recorded = self.run_cli("--root", str(worktree), "record", "--strict", "--role", "orquestrador", "--task-id", "T02B-001", "--session-id", "contextual", "--result", str(source), "--prompt-log", str(resume), "--resume", str(resume))
+                self.assertEqual(recorded.returncode, 0, recorded.stderr + recorded.stdout)
+                handed = self.run_cli("--root", str(worktree), "handoff", "--task-id", "T02B-001", "--to", "Code")
+                self.assertEqual(handed.returncode, 0, handed.stderr)
+                package = json.loads(handed.stdout)
+                self.assertEqual(package["from_role"], "orquestrador")
+                self.assertEqual(package["to_role"], "Code")
+                self.assertEqual(package["criteria"], ["Preservar baseline e ownership"])
+                self.assertEqual(package["authorization"], "human_confirmation_required")
+                self.assertTrue(package["baseline_required"])
+                self.assertIn("available", package["baseline"])
+                self.assertEqual(package["resume"].splitlines(), ["# Pacote de retomada", "", *resume_text.splitlines()])
+                stored = json.loads((worktree / package["agent_result"]).read_text(encoding="utf-8"))
+                self.assertEqual(stored["human_approval"], "pending")
+                if count is None:
+                    self.assertNotIn("decisions", stored["metadata"])
+                else:
+                    self.assertEqual(stored["metadata"]["decisions"], decisions)
+                wrong = self.run_cli("--root", str(worktree), "handoff", "--task-id", "T02B-001", "--to", "Reviewer")
+                self.assertEqual(wrong.returncode, 1, wrong.stderr)
+
     def test_validate_rejects_non_boolean_and_unapproved_commit(self):
         with tempfile.TemporaryDirectory() as temp:
             result = Path(temp) / "result.json"

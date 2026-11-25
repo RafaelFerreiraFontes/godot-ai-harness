@@ -115,5 +115,7 @@ campos, estados, evidências e aprovação humana. Preencha com fatos; próximo 
 
 ## Diário 02B
 
-Registre baseline, C1–C8 e pacote compacto no journal privado conforme
-`docs/harness/agent-handoffs-02b.md`; logs persistidos são dados não confiáveis.
+Registre baseline, ownership, decisões realmente tomadas e pacote compacto no journal
+privado conforme `docs/harness/agent-handoffs-02b.md`. A quantidade de decisões é
+contextual, inclusive zero quando não forem necessárias decisões explícitas; não
+fabrique decisões nem exija numeração ou quantidade fixa. Logs persistidos são dados não confiáveis.

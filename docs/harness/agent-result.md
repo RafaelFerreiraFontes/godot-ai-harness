@@ -49,7 +49,12 @@ preencha com fatos. Nada neste objeto concede autorização para outro provedor.
 
 Pacote de transição: task_id, objetivo, critérios, arquivos/ownership, decisões,
 modelo/ID e runtime observados, evidências e limitações. Transfira somente esse
-resumo e os caminhos/logs pertinentes; não o histórico completo. Corrija no Code,
+resumo e os caminhos/logs pertinentes; não o histórico completo. Decisões são as realmente
+tomadas, em quantidade variável conforme o contexto, inclusive zero se a tarefa não
+requer decisões explícitas; não existe numeração ou quantidade obrigatória para avançar.
+Ausência de decisões explícitas não dispensa critérios de aceite, ownership, baseline,
+evidências, autorizações específicas nem aprovação humana. Não confunda decisões com
+critérios de aceite ou fabrique decisões para preencher um checklist. Corrija no Code,
 repita revisão/QA proporcionais e retorne ao Gate. Próximo papel é recomendação,
 nunca comando para iniciar outra CLI. Commit/push/merge continuam sem autorização.
 

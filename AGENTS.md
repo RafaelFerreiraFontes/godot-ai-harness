@@ -17,6 +17,8 @@ inicia uma CLI ou provedor e toda transição manual exige confirmação humana.
 (`scripts/agent_supervisor.py`, `docs/harness/autonomous-orchestration-02c.md`) pode iniciar processos, e
 apenas com `run --execute` mais autorização explícita (`--authorize`/`--confirm-each`); `plan`/`--dry-run`
 não iniciam nada e a aprovação final continua humana (`AWAITING_HUMAN`, `human_approval=pending`). Valide antes de registrar e persista
-C1–C8 com o snapshot Git antes de Code.
+as decisões realmente tomadas, em quantidade variável conforme o contexto (inclusive zero
+se não houver decisões explícitas), com o snapshot Git antes de Code. Não exija
+numeração ou quantidade fixa de decisões; preserve critérios, ownership e autorizações.
 
 Entrada já gravada em `.chat-decisions/` é imutável por padrão: a correção normal é um novo registro complementar. Editar literalmente uma entrada gravada só pela cláusula de exceção (autorização humana explícita por ação), fora de um run ativo do supervisor, e com rastro: um novo registro citando caminho, sha256 anterior e posterior e a autorização. Leitura restritiva da decisão A.4 (Q2 ainda a confirmar pelo humano).

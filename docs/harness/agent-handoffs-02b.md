@@ -43,7 +43,7 @@ Entrada já gravada em `.chat-decisions/` é imutável por padrão: a correção
 
 ## Fluxo manual assistido
 
-1. Coordenador registra C1–C8, escopo e baseline Git antes de Code. O baseline contém `git status --short --untracked-files=all`, `git diff` e hashes.
+1. Coordenador registra as decisões realmente tomadas, escopo, ownership e baseline Git antes de Code. A quantidade de decisões depende do contexto: pode ser zero, quando a tarefa não requer decisões explícitas, ou qualquer quantidade necessária. Não há numeração obrigatória nem checklist fixo de decisões. O baseline contém `git status --short --untracked-files=all`, `git diff` e hashes.
 2. O operador confirma modelo/permissões e invoca explicitamente o subagente Codex `orquestrador`.
 3. Só Code recebe ownership de escrita. Reviewer é subagente Codex explícito e read-only. QA/Gate são contextos Antigravity distintos.
 4. Cada papel usa `record`; o próximo consulta apenas `index.json` e o resultado apontado.
@@ -55,6 +55,19 @@ python scripts/agent_handoff.py handoff --task-id T02B-001 --to Orquestrador
 ```
 
 O pacote contém `human_confirmation_required`. Recursões Code → Reviewer/QA são decisão humana e devem registrar contador/limite no resumo. `configured_not_runtime_verified` vale apenas para baixo risco com seleção humana explícita e sem mismatch; use `runtime_verified` apenas com metadado do runtime e `mismatch_or_unverified_configuration` nas divergências.
+
+Decisões e critérios de aceite são informações distintas. O resumo registra somente as
+escolhas efetivas e suas justificativas; se não houver decisões explícitas, pode indicar
+isso sem criar itens artificiais. A ausência de decisões não dispensa critérios de aceite,
+autorizações, ownership, baseline, evidências, `AGENT_RESULT` nem aprovação humana.
+O Orquestrador verifica a suficiência do pacote para a tarefa, sem exigir C1–C8 ou
+qualquer contagem mínima/máxima. Uma decisão material pendente ou sem autorização
+continua bloqueante; uma lista vazia de decisões, por si só, não é bloqueio.
+
+Resultados históricos permanecem intactos. Para retomar uma tarefa bloqueada pela regra
+antiga, reavalie o pacote com as instruções atuais, capture um novo baseline após a
+atualização e registre um novo `AGENT_RESULT` complementar com evidências e limitações.
+Não reescreva o resultado bloqueado nem trate esta atualização como aprovação da tarefa.
 
 ## Segurança e adaptadores
 
